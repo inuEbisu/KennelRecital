@@ -147,7 +147,7 @@ export const dagEdges = rawEdges.map((e) => {
 对第 $i$ 个词在第 $l$ 层的 hidden state $h_i^{(l)}$，有
 
 $$
-h_i^{(l)} = f_l\!\left(h_i^{(l-1)},\; (K,V)_{1:i-1}^{(L)}\right)
+h_i^{(l)} = f_l\!\left(h_i^{(l-1)},\; (K,V)_{1:i-1}^{(l)}\right)
 $$
 
 （$q_i^{(l)}, k_i^{(l)}, v_i^{(l)}$ 都是由 $h_i^{(l-1)}$ 算出来的，已经包含在参数 $h_i^{(l-1)}$ 里了。）
