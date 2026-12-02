@@ -1,0 +1,243 @@
+---
+title: 半形式化地考虑 KV Cache 的正确性与效率
+published: 2026-12-02
+category: 文字
+tags: []
+draft: false
+comment: true
+---
+
+import katex from "katex";
+
+export const colGap = 132;
+export const rowGap = 74;
+export const padX = 44;
+export const padY = 34;
+
+export const rawNodes = [
+	{ id: "hL_1", col: 0, row: 0, tex: "h_1^{(L)}" },
+	{ id: "hL_2", col: 1, row: 0, tex: "h_2^{(L)}" },
+	{ id: "hL_d", col: 2, row: 0, tex: "\\cdots" },
+	{ id: "hL_im1", col: 3, row: 0, tex: "h_{i-1}^{(L)}" },
+	{ id: "hL_i", col: 4, row: 0, tex: "h_i^{(L)}" },
+
+	{ id: "vd_1", col: 0, row: 1, tex: "\\vdots" },
+	{ id: "vd_2", col: 1, row: 1, tex: "\\vdots" },
+	{ id: "vd_im1", col: 3, row: 1, tex: "\\vdots" },
+	{ id: "vd_i", col: 4, row: 1, tex: "\\vdots" },
+
+	{ id: "h2_1", col: 0, row: 2, tex: "h_1^{(2)}" },
+	{ id: "h2_2", col: 1, row: 2, tex: "h_2^{(2)}" },
+	{ id: "h2_d", col: 2, row: 2, tex: "\\cdots" },
+	{ id: "h2_im1", col: 3, row: 2, tex: "h_{i-1}^{(2)}" },
+	{ id: "h2_i", col: 4, row: 2, tex: "h_i^{(2)}" },
+
+	{ id: "h1_1", col: 0, row: 3, tex: "h_1^{(1)}" },
+	{ id: "h1_2", col: 1, row: 3, tex: "h_2^{(1)}" },
+	{ id: "h1_d", col: 2, row: 3, tex: "\\cdots" },
+	{ id: "h1_im1", col: 3, row: 3, tex: "h_{i-1}^{(1)}" },
+	{ id: "h1_i", col: 4, row: 3, tex: "h_i^{(1)}" },
+
+	{ id: "x_1", col: 0, row: 4, tex: "x_1" },
+	{ id: "x_2", col: 1, row: 4, tex: "x_2" },
+	{ id: "x_d", col: 2, row: 4, tex: "\\cdots" },
+	{ id: "x_im1", col: 3, row: 4, tex: "x_{i-1}" },
+	{ id: "x_i", col: 4, row: 4, tex: "x_i" },
+];
+
+export const rawEdges = [
+	{ from: "hL_1", to: "hL_2", tex: "(K,V)_{1:1}^{(L)}" },
+	{ from: "hL_2", to: "hL_d", tex: "(K,V)_{1:2}^{(L)}", arrow: false },
+	{ from: "hL_d", to: "hL_im1" },
+	{ from: "hL_im1", to: "hL_i", tex: "(K,V)_{1:i-1}^{(L)}" },
+
+	{ from: "h2_1", to: "h2_2", tex: "(K,V)_{1:1}^{(2)}" },
+	{ from: "h2_2", to: "h2_d", tex: "(K,V)_{1:2}^{(2)}", arrow: false },
+	{ from: "h2_d", to: "h2_im1" },
+	{ from: "h2_im1", to: "h2_i", tex: "(K,V)_{1:i-1}^{(2)}" },
+
+	{ from: "h1_1", to: "h1_2", tex: "(K,V)_{1:1}^{(1)}" },
+	{ from: "h1_2", to: "h1_d", tex: "(K,V)_{1:2}^{(1)}", arrow: false },
+	{ from: "h1_d", to: "h1_im1" },
+	{ from: "h1_im1", to: "h1_i", tex: "(K,V)_{1:i-1}^{(1)}" },
+
+	{ from: "x_1", to: "h1_1" },
+	{ from: "h1_1", to: "h2_1" },
+	{ from: "h2_1", to: "vd_1", arrow: false },
+	{ from: "vd_1", to: "hL_1" },
+
+	{ from: "x_2", to: "h1_2" },
+	{ from: "h1_2", to: "h2_2" },
+	{ from: "h2_2", to: "vd_2", arrow: false },
+	{ from: "vd_2", to: "hL_2" },
+
+	{ from: "x_im1", to: "h1_im1" },
+	{ from: "h1_im1", to: "h2_im1" },
+	{ from: "h2_im1", to: "vd_im1", arrow: false },
+	{ from: "vd_im1", to: "hL_im1" },
+
+	{ from: "x_i", to: "h1_i" },
+	{ from: "h1_i", to: "h2_i" },
+	{ from: "h2_i", to: "vd_i", arrow: false },
+	{ from: "vd_i", to: "hL_i" },
+];
+
+export const dagWidth = 4 * colGap + padX * 2;
+export const dagHeight = 4 * rowGap + padY * 2;
+
+export const renderTex = (tex) => katex.renderToString(tex, { throwOnError: false });
+
+export const clearance = (tex) => {
+	if (tex === "\\vdots") return { rx: 10, ry: 17 };
+	if (tex === "\\cdots") return { rx: 16, ry: 10 };
+	const hasSup = tex.includes("^");
+	const hasLongSub = /_\{[^}]{2,}\}/.test(tex);
+	return { rx: hasLongSub ? 28 : hasSup ? 23 : 18, ry: hasSup ? 19 : 15 };
+};
+
+export const dagNodeMap = new Map(
+	rawNodes.map((n) => [
+		n.id,
+		{
+			...n,
+			x: padX + n.col * colGap,
+			y: padY + n.row * rowGap,
+			...clearance(n.tex),
+			html: renderTex(n.tex),
+		},
+	]),
+);
+
+export const dagNodes = Array.from(dagNodeMap.values());
+
+export const dagEdges = rawEdges.map((e) => {
+	const a = dagNodeMap.get(e.from);
+	const b = dagNodeMap.get(e.to);
+	const dx = b.x - a.x;
+	const dy = b.y - a.y;
+	const dist = Math.hypot(dx, dy);
+	const ux = dx / dist;
+	const uy = dy / dist;
+	const trimA = 1 / Math.hypot(ux / a.rx, uy / a.ry);
+	const trimB = 1 / Math.hypot(ux / b.rx, uy / b.ry);
+	const x1 = a.x + ux * trimA;
+	const y1 = a.y + uy * trimA;
+	const x2 = b.x - ux * trimB;
+	const y2 = b.y - uy * trimB;
+	const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+	const arrow = e.arrow ?? true;
+	return {
+		...e,
+		arrow,
+		x1,
+		y1,
+		x2,
+		y2,
+		lx: (x1 + x2) / 2,
+		ly: (y1 + y2) / 2 - 17,
+		angleDeg,
+		labelHtml: e.tex ? renderTex(e.tex) : null,
+	};
+});
+
+关于 KV Cache，笔者一直以来脑子里有点浆糊，可谓 never understand it and just get used to it。本文尝试半形式化地考虑 KV Cache，从依赖关系递推角度考虑其正确性，从 DAG 上的记忆化角度考虑其效率，藉此帮助理解。
+
+## 依赖关系递推与正确性
+
+对第 $i$ 个词在第 $l$ 层的 hidden state $h_i^{(l)}$，有
+
+$$
+h_i^{(l)} = f_l\!\left(h_i^{(l-1)},\; (K,V)_{1:i-1}^{(L)}\right)
+$$
+
+（$q_i^{(l)}, k_i^{(l)}, v_i^{(l)}$ 都是由 $h_i^{(l-1)}$ 算出来的，已经包含在参数 $h_i^{(l-1)}$ 里了。）
+
+展开有
+
+$$
+\begin{aligned}
+h_i^{(L)} &= f_L\!\left(h_i^{(L-1)},\;\; (K,V)_{1:i-1}^{(L)}\right) \\
+          &= f_L\!\left(f_{L-1}\!\left(h_i^{(L-2)},\; (K,V)_{1:i-1}^{(L-1)}\right),\;\; (K,V)_{1:i-1}^{(L)}\right) \\
+          &\;\;\vdots \\
+          &= F\!\left(
+               \underbrace{x_i}_{\text{第 }i\text{ 个词}},\;\;
+               \underbrace{(K,V)_{1:i-1}^{(1)},\; (K,V)_{1:i-1}^{(2)},\; \dots,\; (K,V)_{1:i-1}^{(L)}}_{\text{前 } i - 1 \text{ 个词在全部 } L \text{ 层上的 KV}}
+             \right)
+\end{aligned}
+$$
+
+即 KV Cache 是正确的。
+
+## DAG 上的记忆化
+
+可以从「DAG 上的记忆化」角度考虑 KV Cache。
+
+<figure class="not-prose my-6 overflow-x-auto text-neutral-900 dark:text-neutral-100" aria-label="KV Cache 2D dependency DAG">
+	<div class="relative mx-auto select-text" style={`width: ${dagWidth}px; height: ${dagHeight}px;`}>
+		<svg
+			class="pointer-events-none absolute inset-0 overflow-visible"
+			width={dagWidth}
+			height={dagHeight}
+			viewBox={`0 0 ${dagWidth} ${dagHeight}`}
+			aria-hidden="true"
+		>
+			{dagEdges.map((e) => (
+				<g>
+					<line
+						x1={e.x1}
+						y1={e.y1}
+						x2={e.arrow ? e.x2 - Math.cos((e.angleDeg * Math.PI) / 180) * 0.8 : e.x2}
+						y2={e.arrow ? e.y2 - Math.sin((e.angleDeg * Math.PI) / 180) * 0.8 : e.y2}
+						stroke="currentColor"
+						stroke-width="1.1"
+						stroke-linecap="round"
+					/>
+					{e.arrow && (
+						<path
+							d="M -5.4 -3.6 C -3.6 -1.1 -1.5 -0.15 0 0 C -1.5 0.15 -3.6 1.1 -5.4 3.6"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="1.1"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+							transform={`translate(${e.x2} ${e.y2}) rotate(${e.angleDeg})`}
+						/>
+					)}
+				</g>
+			))}
+		</svg>
+
+		{dagNodes.map((n) => (
+			<>
+				<span
+					class="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap leading-none"
+					style={`left: ${n.x}px; top: ${n.y}px; font-size: 1.05rem;`}
+					set:html={n.html}
+				/>{" "}
+			</>
+		))}
+
+		{dagEdges.map((e) =>
+			e.labelHtml && (
+				<>
+					<span
+						class="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap leading-none"
+						style={`left: ${e.lx}px; top: ${e.ly}px; font-size: 0.82rem;`}
+						set:html={e.labelHtml}
+					/>{" "}
+				</>
+			),
+		)}
+	</div>
+</figure>
+
+
+第 $i$ 次 decode 时，我们想要 $h_i^{(L)}$。
+
+- w/o KV Cache：
+  - 需要在所有列上从下至上完整遍历该图；
+  - 每一层是个 GEMM，相当于重新 prefill，单步 decode 计算量 $L \cdot O(i^2) = O(i^2)$。
+
+- w/ KV Cache：
+  - 因为我们存了 $(K,V)_{1:i-1}^{(1:L)}$，所以只需遍历 $x_i$ 这一列；
+  - 每一层是个 GEMV，单步 decode 计算量 $L \cdot O(i) = O(i)$。
