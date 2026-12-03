@@ -10,6 +10,7 @@ const getDynamicNavBarConfig = (): NavBarConfig => {
 		LinkPresets.Home,
 		LinkPresets.Articles,
 		LinkPresets.Friends,
+		LinkPresets.Notes,
 	];
 
 	return { links } as NavBarConfig;
@@ -34,6 +35,12 @@ export const LinkPresets: Record<string, NavBarLink> = {
 		name: "伙伴",
 		url: "/friends/",
 		icon: "material-symbols:group",
+	},
+	Notes: {
+		name: "笔记",
+		url: "https://note.inuebisu.cn",
+		icon: "mdi:notebook",
+		external: true,
 	},
 };
 
