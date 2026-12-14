@@ -140,6 +140,8 @@ export const dagEdges = rawEdges.map((e) => {
 	};
 });
 
+> 本质自用，对其他人而言可能会觉得很闹麻
+
 关于 KV Cache，笔者一直以来脑子里有点浆糊，可谓 never understand it and just get used to it。本文尝试半形式化地考虑 KV Cache，从依赖关系递推角度考虑其正确性，从 DAG 上的记忆化角度考虑其效率，藉此帮助理解。
 
 ## 依赖关系递推与正确性
